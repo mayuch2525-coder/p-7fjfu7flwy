@@ -6,6 +6,7 @@ const cfg=await C.loadConfig();
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toast=t=>{ const e=document.getElementById('toast'); e.innerHTML='<span>'+esc(t)+'</span>'; setTimeout(()=>e.innerHTML='',3500); };
 const q=new URLSearchParams(location.search);
+if(q.get('embed')){ document.body.classList.add('embed'); const bs=document.createElement('base'); bs.target='_top'; document.head.appendChild(bs); }
 let sess=null, IDX={items:[]}, item=null, data=null, kind='', recId='', dirty=false, saving=false, lastLocal=0;
 const META=MINUTES_META, TPL=MINUTES_TPL, SPECL=MINUTES_SPEC_LABELS, SPECC=MINUTES_SPEC_CHECKS, FOOT=MINUTES_FOOT;
 const CAT={gyaku:'虐待防止委員会',kosoku:'身体拘束等適正化委員会',kansen:'感染症対策委員会',bcp:'BCP・緊急時対策委員会'};

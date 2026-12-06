@@ -1,0 +1,1 @@
+jszip (MIT/GPLv3), docx-preview (Apache-2.0), mammoth (BSD-2-Clause), pdf.js (Apache-2.0), pptx-preview (ISC, npm配布版を同梱), SheetJS CE (Apache-2.0)
