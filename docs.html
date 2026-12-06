@@ -32,7 +32,7 @@ input[type=date],input[type=search],textarea{width:100%;box-sizing:border-box;mi
 (async()=>{
 const C=SalesCommon, SC=SalesCrypto, root=document.getElementById('root'); const cfg=await C.loadConfig();
 const CATS=['研修','虐待防止委員会','身体拘束等適正化委員会','感染症対策委員会','BCP・緊急時対策委員会','定例会議','その他'];
-const TYPES=['資料','議事録','研修記録','ワークシート','様式・計画','テンプレート','その他'];
+const TYPES=['資料','議事録','研修記録','ワークシート','様式・計画','テンプレート','下書き（記入例）','その他'];
 const MAXMB=25;
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const MIME={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',txt:'text/plain;charset=utf-8',md:'text/plain;charset=utf-8',csv:'text/plain;charset=utf-8',
