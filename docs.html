@@ -14,7 +14,7 @@ header a{color:#8b95b0;font-size:13px;text-decoration:none;margin-left:10px}
 .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:12px;color:#8b95b0}
 .bd{display:inline-block;padding:1px 8px;border-radius:10px;border:1px solid #2a3556;font-size:11px;color:#c9d2ea}
 .bd.t1{border-color:#00b8d4;color:#00e0ff}.bd.t2{border-color:#7b5cff;color:#b3a3ff}.bd.t3{border-color:#3df5a7;color:#3df5a7}
-.acts{display:flex;gap:6px;flex:0 0 auto}.acts button,.acts a{min-height:40px;line-height:40px;padding:0 14px;font-size:14px;border-radius:10px}
+.it.tp{flex-direction:column;align-items:stretch}.it.tp .acts{flex-wrap:wrap}.acts{display:flex;gap:6px;flex:0 0 auto}.acts button,.acts a{min-height:40px;line-height:40px;padding:0 14px;font-size:14px;border-radius:10px}
 button.sub,a.sub{background:#1b2238;border:1px solid #2a3556;color:#e6ebf5}
 button.dg{background:#2a1520;border:1px solid #5a2b3a;color:#ff9ab0}
 .empty{color:#8b95b0;padding:20px;text-align:center}
@@ -66,7 +66,7 @@ async function loadIndex(){
 function tplItems(){ return IDX.items.filter(i=>i.type==='テンプレート'&&!i.link).sort((a,b)=>(a.title||'').localeCompare(b.title||'','ja')); }
 function tplBox(){ const xs=tplItems(); const fo=IDX.items.find(i=>i.folder);
   if(!xs.length) return '';
-  return `<div class="nf"><b>議事録テンプレートをダウンロード</b><div class="muted">委員会の議事録は統一書式で作成します（共通項目＋委員会ごとの固有欄）。Word をダウンロードするか、Google ドキュメントで開いてコピーして使ってください。</div>`+xs.map(i=>`<div class="it"><div><div class="ti">${esc(i.title)}</div>${i.note?`<div class="muted">${esc(i.note)}</div>`:''}</div><div class="acts"><button data-d="${i.id}">Wordをダウンロード</button>${i.gdoc?`<a class="btn" href="${esc(i.gdoc)}" target="_blank" rel="noopener noreferrer">Googleドキュメント</a>`:''}</div></div>`).join('')+(fo?`<div style="margin-top:8px"><a class="btn" href="${esc(fo.link)}" target="_blank" rel="noopener noreferrer">統一書式フォルダ（Googleドライブ）を開く</a></div>`:'')+`</div>`; }
+  return `<div class="nf"><b>議事録テンプレートをダウンロード</b><div class="muted">委員会の議事録は統一書式で作成します（共通項目＋委員会ごとの固有欄）。Word をダウンロードするか、Google ドキュメントで開いてコピーして使ってください。</div>`+xs.map(i=>`<div class="it tp"><div><div class="ti">${esc(i.title)}</div>${i.note?`<div class="muted">${esc(i.note)}</div>`:''}</div><div class="acts"><button data-d="${i.id}">Wordをダウンロード</button>${i.gdoc?`<a class="btn" href="${esc(i.gdoc)}" target="_blank" rel="noopener noreferrer">Googleドキュメント</a>`:''}</div></div>`).join('')+(fo?`<div style="margin-top:8px"><a class="btn" href="${esc(fo.link)}" target="_blank" rel="noopener noreferrer">統一書式フォルダ（Googleドライブ）を開く</a></div>`:'')+`</div>`; }
 function bindDl(root){ root.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>openDoc(b.dataset.d,true)); }
 // ---------- 表示 ----------
 function allCats(){ const s=[...CATS]; for(const i of IDX.items) if(!s.includes(i.cat)) s.push(i.cat); return s; }
