@@ -32,7 +32,7 @@ input[type=date],input[type=search],textarea{width:100%;box-sizing:border-box;mi
 (async()=>{
 const C=SalesCommon, SC=SalesCrypto, root=document.getElementById('root'); const cfg=await C.loadConfig();
 const CATS=['研修','虐待防止委員会','身体拘束等適正化委員会','感染症対策委員会','BCP・緊急時対策委員会','定例会議','その他'];
-const TYPES=['資料','議事録','研修記録','ワークシート','様式・計画','その他'];
+const TYPES=['資料','議事録','研修記録','ワークシート','様式・計画','テンプレート','その他'];
 const MAXMB=25;
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const MIME={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',txt:'text/plain;charset=utf-8',md:'text/plain;charset=utf-8',csv:'text/plain;charset=utf-8',
@@ -62,6 +62,12 @@ async function loadIndex(){
   catch(e){ if(/ 404/.test(e.message)) IDX={v:1,items:[]}; else throw e; }
   if(!IDX.items) IDX.items=[];
 }
+// ---------- 議事録テンプレート（統一書式） ----------
+function tplItems(){ return IDX.items.filter(i=>i.type==='テンプレート'&&!i.link).sort((a,b)=>(a.title||'').localeCompare(b.title||'','ja')); }
+function tplBox(){ const xs=tplItems(); const fo=IDX.items.find(i=>i.folder);
+  if(!xs.length) return '';
+  return `<div class="nf"><b>議事録テンプレートをダウンロード</b><div class="muted">委員会の議事録は統一書式で作成します（共通項目＋委員会ごとの固有欄）。Word をダウンロードするか、Google ドキュメントで開いてコピーして使ってください。</div>`+xs.map(i=>`<div class="it"><div><div class="ti">${esc(i.title)}</div>${i.note?`<div class="muted">${esc(i.note)}</div>`:''}</div><div class="acts"><button data-d="${i.id}">Wordをダウンロード</button>${i.gdoc?`<a class="btn" href="${esc(i.gdoc)}" target="_blank" rel="noopener noreferrer">Googleドキュメント</a>`:''}</div></div>`).join('')+(fo?`<div style="margin-top:8px"><a class="btn" href="${esc(fo.link)}" target="_blank" rel="noopener noreferrer">統一書式フォルダ（Googleドライブ）を開く</a></div>`:'')+`</div>`; }
+function bindDl(root){ root.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>openDoc(b.dataset.d,true)); }
 // ---------- 表示 ----------
 function allCats(){ const s=[...CATS]; for(const i of IDX.items) if(!s.includes(i.cat)) s.push(i.cat); return s; }
 function view(){
@@ -74,6 +80,7 @@ function view(){
    <select id="ft"><option value="">種類: すべて</option>${TYPES.map(t=>`<option${st.type===t?' selected':''}>${t}</option>`).join('')}</select>
    <select id="ff"><option value="">年度: すべて</option>${fys.map(f=>`<option${st.fy===f?' selected':''}>${f}</option>`).join('')}</select></div>
    <div class="muted" id="cn"></div><div id="list"></div></div>
+   <div class="card" id="tplc">${tplBox()}</div>
    <div class="card"><div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button id="addb" class="sub" style="flex:1">＋ 資料・議事録を追加する</button></div><div id="addp"></div></div>
    <div class="muted">日付が「更新日」と書かれた Drive 資料は、元ファイルの最終更新日です。資料はこの端末のブラウザ内で復号して開きます。</div>`;
   root.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{st.cat=b.dataset.c;view()});
@@ -81,6 +88,8 @@ function view(){
   document.getElementById('ft').onchange=e=>{st.type=e.target.value;list()};
   document.getElementById('ff').onchange=e=>{st.fy=e.target.value;list()};
   document.getElementById('addb').onclick=()=>addPanel();
+  bindDl(document.getElementById('tplc'));
+  if(!tplItems().length) document.getElementById('tplc').style.display='none';
   list();
 }
 function list(){
@@ -91,7 +100,7 @@ function list(){
   const tc=t=>t==='議事録'?'t1':t==='資料'?'t2':(t==='研修記録'||t==='ワークシート')?'t3':'';
   document.getElementById('list').innerHTML=xs.length?xs.map(i=>{ const ext=(i.fmt||'').toLowerCase(); const isl=!!i.link;
     return `<div class="it"><div><div class="ti">${esc(i.title)}</div><div class="meta"><span class="bd ${tc(i.type)}">${esc(i.type)}</span><span class="bd">${esc(i.cat)}</span><span>${esc(i.date||'日付なし')}${i.src==='drive'?'（更新日）':''}</span>${isl?'<span class="bd">Googleドライブ</span>':`<span class="bd">${esc(ext.toUpperCase())}</span><span>${size(i.size||0)}</span>`}</div>${i.note?`<div class="muted">${esc(i.note)}</div>`:''}</div>
-    <div class="acts">${isl?`<a class="btn" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">開く</a>`:(VIEWABLE.has(ext)?`<button data-o="${i.id}">開く</button><button class="sub" data-d="${i.id}">保存</button>`:`<button data-d="${i.id}">ダウンロード</button>`)}${(!isl&&localStorage.getItem('gh_pat'))?`<button class="dg" data-x="${i.id}" title="削除">削除</button>`:''}${(isl&&localStorage.getItem('gh_pat'))?`<button class="dg" data-x="${i.id}" title="削除">削除</button>`:''}</div></div>`; }).join(''):'<div class="empty">該当する資料がありません</div>';
+    <div class="acts">${isl?`<a class="btn" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">開く</a>`:(VIEWABLE.has(ext)?`<button data-o="${i.id}">開く</button><button class="sub" data-d="${i.id}">保存</button>`:`<button data-d="${i.id}">ダウンロード</button>`)}${(!isl&&i.gdoc)?`<a class="btn sub" href="${esc(i.gdoc)}" target="_blank" rel="noopener noreferrer">Googleドキュメント</a>`:''}${(!isl&&localStorage.getItem('gh_pat'))?`<button class="dg" data-x="${i.id}" title="削除">削除</button>`:''}${(isl&&localStorage.getItem('gh_pat'))?`<button class="dg" data-x="${i.id}" title="削除">削除</button>`:''}</div></div>`; }).join(''):'<div class="empty">該当する資料がありません</div>';
   document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>openDoc(b.dataset.o,false));
   document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>openDoc(b.dataset.d,true));
   document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>delDoc(b.dataset.x));
@@ -125,6 +134,7 @@ function addPanel(){
   if(!localStorage.getItem('gh_pat')) return patForm();
   FILES=[]; const today=new Date().toISOString().slice(0,10);
   document.getElementById('addp').innerHTML=`<div class="nf"><b>資料・議事録を追加</b>
+   <div class="muted" style="margin:6px 0 10px">議事録を追加する前に、統一書式のテンプレートをダウンロードして記入してください。</div><button id="tplgo" class="sub" style="width:100%;margin-bottom:10px">議事録テンプレートをダウンロード（一覧を表示）</button><div id="tplin"></div>
    <label class="drop" id="drop">タップしてファイルを選択（複数可）<br><small>PDF・Word・PowerPoint・Excel・画像・テキスト／1ファイル ${MAXMB}MB まで</small><input id="fi" type="file" multiple style="display:none"></label>
    <div id="fl"></div>
    <label class="fl2">または Googleドライブ等のリンクだけ登録する（ファイルは保存しません）</label><input type="text" id="lk" placeholder="https://drive.google.com/..."><input type="text" id="lkt" placeholder="リンクのタイトル（例：令和8年度 第1回 虐待防止委員会 議事録）">
@@ -136,6 +146,7 @@ function addPanel(){
    <button id="go" style="width:100%;margin-top:10px">暗号化して追加（コミット）</button></div><div id="gr"></div></div>`;
   const fi=document.getElementById('fi'), drop=document.getElementById('drop');
   drop.ondragover=e=>{e.preventDefault()}; drop.ondrop=e=>{e.preventDefault(); pick(e.dataTransfer.files)}; fi.onchange=()=>pick(fi.files);
+  document.getElementById('tplgo').onclick=()=>{ const t=document.getElementById('tplin'); t.innerHTML=tplBox()||'<div class="muted">テンプレートはまだ登録されていません</div>'; bindDl(t); };
   document.getElementById('lk').oninput=()=>meta();
   document.getElementById('go').onclick=commit;
 }
