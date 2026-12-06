@@ -25,7 +25,7 @@ input[type=date],input[type=search],textarea{width:100%;box-sizing:border-box;mi
 .lnk{color:#8b95b0;font-size:12px}
 #toast{position:fixed;left:0;right:0;bottom:14px;text-align:center;pointer-events:none}#toast span{background:#1b2238;border:1px solid #2a3556;padding:10px 16px;border-radius:10px;font-size:14px}
 </style></head><body>
-<header><div><span class="hex"></span><b>CARE<span style="color:#00e0ff">METRICS</span></b> <span class="s">研修・委員会</span></div><div><a href="./">ダッシュボード</a><a href="upload.html">売上アップロード</a><a href="#" id="lo">ログアウト</a></div></header>
+<header><div><span class="hex"></span><b>CARE<span style="color:#00e0ff">METRICS</span></b> <span class="s">研修・委員会</span></div><div><a href="./">ダッシュボード</a><a href="minutes.html">議事録の編集</a><a href="upload.html">売上アップロード</a><a href="#" id="lo">ログアウト</a></div></header>
 <main id="root"><div class="s">読み込み中…</div></main><div id="toast"></div>
 <script src="app/crypto.js"></script><script src="app/common.js"></script>
 <script>
@@ -100,7 +100,7 @@ function list(){
   const tc=t=>t==='議事録'?'t1':t==='資料'?'t2':(t==='研修記録'||t==='ワークシート')?'t3':'';
   document.getElementById('list').innerHTML=xs.length?xs.map(i=>{ const ext=(i.fmt||'').toLowerCase(); const isl=!!i.link;
     return `<div class="it"><div><div class="ti">${esc(i.title)}</div><div class="meta"><span class="bd ${tc(i.type)}">${esc(i.type)}</span><span class="bd">${esc(i.cat)}</span><span>${esc(i.date||'日付なし')}${i.src==='drive'?'（更新日）':''}</span>${isl?'<span class="bd">Googleドライブ</span>':`<span class="bd">${esc(ext.toUpperCase())}</span><span>${size(i.size||0)}</span>`}</div>${i.note?`<div class="muted">${esc(i.note)}</div>`:''}</div>
-    <div class="acts">${isl?`<a class="btn" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">開く</a>`:(VIEWABLE.has(ext)?`<button data-o="${i.id}">開く</button><button class="sub" data-d="${i.id}">保存</button>`:`<button data-d="${i.id}">ダウンロード</button>`)}${(!isl&&i.gdoc)?`<a class="btn sub" href="${esc(i.gdoc)}" target="_blank" rel="noopener noreferrer">Googleドキュメント</a>`:''}${(!isl&&localStorage.getItem('gh_pat'))?`<button class="dg" data-x="${i.id}" title="削除">削除</button>`:''}${(isl&&localStorage.getItem('gh_pat'))?`<button class="dg" data-x="${i.id}" title="削除">削除</button>`:''}</div></div>`; }).join(''):'<div class="empty">該当する資料がありません</div>';
+    <div class="acts">${(i.kind||i.fmt==='min'||i.type==='下書き（記入例）')?`<a class="btn" href="minutes.html?id=${esc(i.id)}">編集</a>`:''}${isl?`<a class="btn" href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">開く</a>`:(i.fmt==='min'?`<a class="btn sub" href="minutes.html?id=${esc(i.id)}">開く</a>`:(VIEWABLE.has(ext)?`<button data-o="${i.id}">開く</button><button class="sub" data-d="${i.id}">保存</button>`:`<button data-d="${i.id}">ダウンロード</button>`))}${(!isl&&i.gdoc)?`<a class="btn sub" href="${esc(i.gdoc)}" target="_blank" rel="noopener noreferrer">Googleドキュメント</a>`:''}${(!isl&&localStorage.getItem('gh_pat'))?`<button class="dg" data-x="${i.id}" title="削除">削除</button>`:''}${(isl&&localStorage.getItem('gh_pat'))?`<button class="dg" data-x="${i.id}" title="削除">削除</button>`:''}</div></div>`; }).join(''):'<div class="empty">該当する資料がありません</div>';
   document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>openDoc(b.dataset.o,false));
   document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>openDoc(b.dataset.d,true));
   document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>delDoc(b.dataset.x));
