@@ -25,6 +25,14 @@ async function decryptJSON(key,env){
   if(env.z) pt=await gz(pt,false);
   return JSON.parse(td.decode(pt));
 }
-const api={deriveKey,exportKey,importKey,encryptJSON,decryptJSON};
+/* バイナリ（資料ファイル）用: 先頭12byte=IV、続けて AES-256-GCM の暗号文 */
+async function encryptBytes(key,bytes){
+  const iv=C.getRandomValues(new Uint8Array(12)); const ct=new Uint8Array(await C.subtle.encrypt({name:'AES-GCM',iv},key,bytes));
+  const out=new Uint8Array(12+ct.length); out.set(iv,0); out.set(ct,12); return out;
+}
+async function decryptBytes(key,buf){
+  const a=new Uint8Array(buf); return new Uint8Array(await C.subtle.decrypt({name:'AES-GCM',iv:a.subarray(0,12)},key,a.subarray(12)));
+}
+const api={deriveKey,exportKey,importKey,encryptJSON,decryptJSON,encryptBytes,decryptBytes,b64,ub64};
 if(typeof module!=='undefined') module.exports=api; else root.SalesCrypto=api;
 })(this);

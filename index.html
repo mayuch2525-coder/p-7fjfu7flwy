@@ -17,6 +17,7 @@ async function show(sess){
   const bar=`<div id="fybar" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%">
    <select id="selFY" style="flex:1;min-width:150px;min-height:44px;background:#121829;color:#e6ebf5;border:1px solid #2a3556;border-radius:10px;padding:6px 10px;font:inherit;font-size:16px">${opts}</select>
    <a href="?fy=${fy}&view=${view==='pc'?'sp':'pc'}" style="color:#8b95b0;font-size:12px;text-decoration:none;border:1px solid #2a3556;border-radius:8px;padding:10px 8px">${view==='pc'?'スマホ表示':'PC表示'}</a>
+   <a href="docs.html" style="color:#00e0ff;font-size:12px;text-decoration:none;border:1px solid #2a3556;border-radius:8px;padding:10px 8px">研修・委員会</a>
    <a href="upload.html" style="color:#8b95b0;font-size:12px;text-decoration:none;border:1px solid #2a3556;border-radius:8px;padding:10px 8px">アップロード</a>
    <a href="#" id="lo" style="color:#8b95b0;font-size:12px;text-decoration:none;border:1px solid #2a3556;border-radius:8px;padding:10px 8px">ログアウト</a></div>`;
   const chart=await (await fetch('app/chart.umd.min.js')).text();
