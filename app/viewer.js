@@ -14,6 +14,7 @@ const LIB={
   pdf:async()=>{ await loadScript(V+'pdfjs/pdf.min.js'); const p=root.pdfjsLib; p.GlobalWorkerOptions.workerSrc=V+'pdfjs/pdf.worker.min.js'; return p; },
   pptx:async()=>{ await loadScript(V+'pptx-preview.umd.js'); return root.pptxPreview; },
   xlsx:async()=>{ await loadScript('app/xlsx.full.min.js'); return root.XLSX; },
+  dx:async()=>{ await LIB.jszip(); await loadScript('app/docxedit.js'); return root.DocxEdit; },
 };
 const KIND={'虐待防止委員会':'gyaku','身体拘束等適正化委員会':'kosoku','感染症対策委員会':'kansen','BCP・緊急時対策委員会':'bcp'};
 const EDIT_FMT=new Set(['docx','md','txt']);
@@ -167,13 +168,38 @@ function drivePreview(link){
   return '';
 }
 
+
+/* ---------- ピンチ／ダブルタップ／Ctrl+ホイールで拡大縮小 ----------
+   o.get()=現在の倍率, o.min/o.max, o.commit(新倍率, anchor) … anchor={cx,cy:拡大前の内容座標, sx,sy:画面座標} */
+function attachPinch(el,target,o){
+  let pt=null, lastTap=0, lastXY=null;
+  const d2=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+  const mid=e=>({x:(e.touches[0].clientX+e.touches[1].clientX)/2,y:(e.touches[0].clientY+e.touches[1].clientY)/2});
+  const anchorAt=(x,y)=>{ const r=target.getBoundingClientRect(); return {cx:x-r.left,cy:y-r.top,sx:x,sy:y}; };
+  el.addEventListener('touchstart',e=>{ if(e.touches.length===2){ const m=mid(e); pt=Object.assign({d:d2(e),z:o.get(),f:1},anchorAt(m.x,m.y)); } },{passive:true});
+  el.addEventListener('touchmove',e=>{ if(pt&&e.touches.length===2){ e.preventDefault(); const f=Math.min(o.max/pt.z,Math.max(o.min/pt.z,d2(e)/pt.d)); pt.f=f; target.style.transformOrigin=pt.cx+'px '+pt.cy+'px'; target.style.transform='scale('+f+')'; } },{passive:false});
+  const end=e=>{ if(pt&&e.touches.length<2){ const a=pt; pt=null; target.style.transform=''; target.style.transformOrigin=''; if(Math.abs(a.f-1)>0.02) o.commit(a.z*a.f,a); } };
+  el.addEventListener('touchend',e=>{ end(e);
+    if(e.changedTouches.length===1&&e.touches.length===0&&!pt){ const t=e.changedTouches[0], now=Date.now();
+      if(now-lastTap<320&&lastXY&&Math.hypot(t.clientX-lastXY.x,t.clientY-lastXY.y)<30){ lastTap=0; const z=o.get(); const a=anchorAt(t.clientX,t.clientY); o.commit(z<1.5?Math.min(o.max,2.5):o.min,a); }
+      else { lastTap=now; lastXY={x:t.clientX,y:t.clientY}; } } },{passive:true});
+  el.addEventListener('touchcancel',e=>{ pt=null; target.style.transform=''; },{passive:true});
+  el.addEventListener('wheel',e=>{ if(!e.ctrlKey) return; e.preventDefault(); const z=o.get(); const nz=Math.min(o.max,Math.max(o.min,z*(e.deltaY<0?1.15:1/1.15))); if(Math.abs(nz-z)>0.01) o.commit(nz,anchorAt(e.clientX,e.clientY)); },{passive:false});
+}
+function keepAnchor(a,ratio,hs,vs){ // 拡大後も同じ場所が指の下に来るようスクロールを補正
+  const hr=hs.getBoundingClientRect(); hs.scrollLeft=Math.max(0,a.cx*ratio-(a.sx-hr.left)); vs.scrollTop+=a.cy*(ratio-1); }
+const scroller=el=>el.closest('.detail')||document.scrollingElement;
+
 /* ========== 本体 ========== */
 function create(ctx){
   const {esc,toast}=ctx; const cache=new Map(); let cleanup=null;
   async function bytesOf(it){ if(cache.has(it.id)) return cache.get(it.id);
     const r=await fetch('data/docs/f/'+it.id+'.bin?t='+Date.now(),{cache:'no-store'}); if(!r.ok) throw new Error('ファイルが見つかりません（追加直後は1〜2分後に再度お試しください）');
     const b=await ctx.SC.decryptBytes(ctx.sess().key,await r.arrayBuffer()); if(cache.size>6) cache.delete(cache.keys().next().value); cache.set(it.id,b); return b; }
-  async function editedOf(it){ if(!it.edited) return null;
+  async function encBytes(path){ const r=await fetch(path+'?t='+Date.now(),{cache:'no-store'}); if(!r.ok) throw new Error(path+' '+r.status); return ctx.SC.decryptBytes(ctx.sess().key,await r.arrayBuffer()); }
+  const editedDocx=it=>!!(it.edited&&it.edited.fmt==='docx');
+  const pdfPathOf=(it,useEdited)=>useEdited?(it.edited&&it.edited.pdf===it.edited.rev?'data/docs/p/'+it.id+'-e'+it.edited.rev+'.bin':''):(it.pdf?'data/docs/p/'+it.id+'.bin':'');
+  async function editedOf(it){ if(!it.edited||editedDocx(it)) return null;
     try{ const env=await ctx.C.fetchJSON('data/docs/e/'+it.id+'.enc.json'); return await ctx.SC.decryptJSON(ctx.sess().key,env); }catch(e){ if(/ 404/.test(e.message)) return null; throw e; } }
   const lsKey=id=>'sd_doc_'+id;
   function dispose(){ if(cleanup){ try{cleanup()}catch(e){} cleanup=null; } }
@@ -196,17 +222,17 @@ function create(ctx){
     const vc=box.querySelector('#vc'), note=box.querySelector('#vnote');
     try{
       if(it.link){ return showLink(vc,note,it); }
+      const useEd=!opt.original&&editedDocx(it);
       let ed=null;
-      if(!opt.original&&it.edited){ ed=await editedOf(it); }
+      if(!opt.original&&it.edited&&!useEd){ ed=await editedOf(it); }
       if(ed){ note.innerHTML=`<div class="vban">ブラウザで編集した版を表示しています（${esc(fmtTime(ed.savedAt))}）。<button type="button" class="lnk" id="vorig">元のファイルを表示</button></div>`;
         note.querySelector('#vorig').onclick=()=>view(box,it,{original:true});
         vc.innerHTML=`<div class="docview">${sanitize(ed.html)}</div>`; return; }
       if(opt.original&&it.edited) { note.innerHTML=`<div class="vban">元のファイル（編集前）を表示しています。<button type="button" class="lnk" id="vedv">編集版に戻る</button></div>`; note.querySelector('#vedv').onclick=()=>view(box,it); }
       if(s==='tpl') note.insertAdjacentHTML('beforeend',`<div class="vban">議事録の統一書式です。「この書式で作成」を押すと、この画面の中で項目ごとに入力できます。</div>`);
+      if(f==='docx'||f==='pptx') return await showOffice(box,vc,note,it,useEd);
       const b=await bytesOf(it);
-      if(f==='docx') await showDocx(vc,b);
-      else if(f==='pdf') await showPdf(vc,b);
-      else if(f==='pptx') await showPptx(vc,b);
+      if(f==='pdf') await pdfView(vc,b);
       else if(f==='xlsx'||f==='xls'||f==='csv') await showSheet(vc,b,f);
       else if(f==='md') vc.innerHTML=`<div class="docview">${sanitize(mdToHtml(new TextDecoder().decode(b)))}</div>`;
       else if(f==='txt') vc.innerHTML=`<div class="docview">${sanitize(txtToHtml(new TextDecoder().decode(b)))}</div>`;
@@ -221,27 +247,62 @@ function create(ctx){
     box.querySelector('#vinfo').onclick=()=>ctx.go('d/'+it.id);
     const e=box.querySelector('#vedit'); if(e) e.onclick=()=>ctx.go('e/'+it.id);
   }
-  const narrow=()=>window.innerWidth<820;
-  async function showDocx(vc,b){
-    const docx=await LIB.docx(); vc.innerHTML=''; const host=document.createElement('div'); host.className='docxhost'+(narrow()?' fit':''); vc.appendChild(host);
-    await docx.renderAsync(new Blob([b]),host,null,{className:'docx',inWrapper:true,ignoreWidth:narrow(),ignoreHeight:narrow(),breakPages:!narrow(),renderHeaders:true,renderFooters:true,useBase64URL:true,experimental:true});
+  /* ---- Word / PowerPoint: 元ファイルそのままの見た目（LibreOfficeでPDF化したものをpdf.jsで表示）。PDFが無ければ簡易表示 ---- */
+  async function showOffice(box,vc,note,it,useEd){
+    const f=fmtOf(it); const pp=pdfPathOf(it,useEd);
+    if(useEd){ note.insertAdjacentHTML('beforeend',`<div class="vban">ブラウザで編集した版を表示しています（${esc(fmtTime(it.edited.at))}）。元の書式のまま文字だけ差し替えたWordです。<br><button type="button" class="lnk" id="vorig">元のファイルを表示</button><button type="button" class="lnk" id="vword">Wordで保存</button>${pp?'':'<br><span class="muted">この版のPDF化は次回の反映時に行われます。それまでは簡易表示（元より字間・行間が少し違って見えます）です。</span>'}</div>`);
+      note.querySelector('#vorig').onclick=()=>view(box,it,{original:true});
+      note.querySelector('#vword').onclick=async()=>{ try{ const b=await encBytes('data/docs/e/'+it.id+'.docx.bin'); download(new Blob([b],{type:MIME_DOCX}),(it.title||'資料').replace(/[\\/:*?"<>|]/g,'_')+'（編集版）.docx'); }catch(e){ toast('保存できませんでした: '+e.message); } }; }
+    if(pp){ try{ const b=await encBytes(pp); return await pdfView(vc,b); }catch(e){ console.warn('PDF表示に失敗。簡易表示に切り替えます',e); } }
+    if(!useEd&&!pp) note.insertAdjacentHTML('beforeend',`<div class="vban"><span class="muted">この資料はまだPDF化されていないため簡易表示です（元のレイアウトに近いですが、字間・行間・ヘッダー/フッターが少し違うことがあります）。サイトの更新（deploy）時に自動でPDF化され、元ファイルそのままの表示になります。</span></div>`);
+    const bytes=useEd?await encBytes('data/docs/e/'+it.id+'.docx.bin'):await bytesOf(it);
+    if(f==='docx') await showDocxFixed(vc,bytes); else await showPptx(vc,bytes);
   }
-  async function showPdf(vc,b){
+  const MIME_DOCX='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  function download(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000); }
+  /* 拡大縮小バー（−／倍率／＋／幅に合わせる） */
+  const zbar=(label)=>`<div class="pzbar"><span id="pgn">${label}</span><button type="button" data-z="-" aria-label="縮小">−</button><span id="pzv">100%</span><button type="button" data-z="+" aria-label="拡大">＋</button><button type="button" data-z="fit" class="fit">幅に合わせる</button></div>`;
+  const ZMIN=1, ZMAX=5;
+  async function pdfView(vc,b){
     const pdfjs=await LIB.pdf();
     const doc=await pdfjs.getDocument({data:b.slice(0),cMapUrl:V+'pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:V+'pdfjs/standard_fonts/',isEvalSupported:false}).promise;
-    let zoom=1;
-    vc.innerHTML=`<div class="pzbar"><span>${doc.numPages}ページ</span><button type="button" data-z="-">−</button><span id="pzv">100%</span><button type="button" data-z="+">＋</button></div><div class="pdfwrap" id="pw"></div>`;
-    const pw=vc.querySelector('#pw'); let io=null, tasks=[];
-    const draw=async()=>{ if(io) io.disconnect(); tasks.forEach(t=>{try{t.cancel()}catch(e){}}); tasks=[]; pw.innerHTML='';
-      const W=Math.max(200,(vc.clientWidth||360))*zoom; const first=await doc.getPage(1); const v1=first.getViewport({scale:1});
-      const slots=[]; for(let i=1;i<=doc.numPages;i++){ const d=document.createElement('div'); d.className='pslot'; d.style.width=W+'px'; d.style.height=Math.round(W*v1.height/v1.width)+'px'; d.dataset.p=i; d.innerHTML=`<span class="pno">${i}</span>`; pw.appendChild(d); slots.push(d); }
-      const render=async d=>{ if(d.dataset.done) return; d.dataset.done=1; const pg=await doc.getPage(+d.dataset.p); const v0=pg.getViewport({scale:1}); const sc=W/v0.width; const dpr=Math.min(window.devicePixelRatio||1,2.5);
-        const vp=pg.getViewport({scale:sc*dpr}); const cv=document.createElement('canvas'); cv.width=Math.floor(vp.width); cv.height=Math.floor(vp.height); cv.style.width=W+'px'; cv.style.height=Math.round(W*v0.height/v0.width)+'px'; d.style.height=cv.style.height;
-        const t=pg.render({canvasContext:cv.getContext('2d'),viewport:vp}); tasks.push(t); try{ await t.promise; d.appendChild(cv); }catch(e){ delete d.dataset.done; } };
-      io=new IntersectionObserver(es=>es.forEach(e=>{ if(e.isIntersecting) render(e.target); }),{root:null,rootMargin:'600px 0px'});
-      slots.forEach(s=>io.observe(s)); };
-    vc.querySelectorAll('[data-z]').forEach(bt=>bt.onclick=()=>{ zoom=Math.min(3,Math.max(1,zoom+(bt.dataset.z==='+'?0.5:-0.5))); vc.querySelector('#pzv').textContent=Math.round(zoom*100)+'%'; draw(); });
-    await draw(); cleanup=()=>{ if(io) io.disconnect(); try{doc.destroy()}catch(e){} };
+    vc.innerHTML=zbar('1 / '+doc.numPages+' ページ')+'<div class="pdfwrap" id="pdfwrap"><div class="pdfinner" id="pw"></div></div>';
+    const wrap=vc.querySelector('#pdfwrap'), pw=vc.querySelector('#pw'), vs=scroller(vc); let zoom=1, W0=0, io=null; const tasks=new Map(); let ratio=1.414;
+    const slots=[]; const dpr=Math.min(window.devicePixelRatio||1,3);
+    const first=await doc.getPage(1); const v1=first.getViewport({scale:1}); ratio=v1.height/v1.width;
+    for(let i=1;i<=doc.numPages;i++){ const d=document.createElement('div'); d.className='pslot'; d.dataset.p=i; d.innerHTML=`<span class="pno">${i}</span>`; pw.appendChild(d); slots.push(d); }
+    const layout=async()=>{ W0=Math.max(200,wrap.clientWidth||vc.clientWidth||360); const W=W0*zoom; pw.style.width=W+'px';
+      for(const d of slots){ const pg=await doc.getPage(+d.dataset.p); const v=pg.getViewport({scale:1}); d.style.width=W+'px'; d.style.height=Math.round(W*v.height/v.width)+'px'; }
+      vc.querySelector('#pzv').textContent=Math.round(zoom*100)+'%'; };
+    const render=async d=>{ const key=zoom; if(d._z===key||d._busy===key) return; d._busy=key; const prev=tasks.get(d); if(prev){ try{prev.cancel()}catch(e){} }
+      const pg=await doc.getPage(+d.dataset.p); const v0=pg.getViewport({scale:1}); const W=W0*zoom; const cssH=W*v0.height/v0.width; const maxPx=14e6; const out=Math.max(1,Math.min(dpr*1.25,Math.sqrt(maxPx/(W*cssH)))); // 画素数の上限（iOSのcanvas制限）
+      const vp=pg.getViewport({scale:(W/v0.width)*out}); const cv=document.createElement('canvas'); cv.width=Math.floor(vp.width); cv.height=Math.floor(vp.height); cv.style.cssText='width:100%;height:100%;display:block;position:relative;z-index:1;background:#fff';
+      const t=pg.render({canvasContext:cv.getContext('2d'),viewport:vp}); tasks.set(d,t);
+      try{ await t.promise; if(zoom!==key){ d._busy=0; return; } d.querySelectorAll('canvas').forEach(c=>c.remove()); d.appendChild(cv); d._z=key; d._busy=0; }catch(e){ d._busy=0; } };
+    const mkio=()=>{ if(io) io.disconnect(); io=new IntersectionObserver(es=>es.forEach(e=>{ if(e.isIntersecting) render(e.target); else if(e.target._z){ e.target.querySelectorAll('canvas').forEach(c=>c.remove()); e.target._z=0; } }),{rootMargin:'900px 0px'}); slots.forEach(s=>io.observe(s)); };
+    const setZoom=async(nz,a)=>{ nz=Math.min(ZMAX,Math.max(ZMIN,nz)); if(Math.abs(nz-zoom)<0.005) return; const r=nz/zoom; zoom=nz; await layout(); if(a) keepAnchor(a,r,wrap,vs); else if(zoom===1) wrap.scrollLeft=0; mkio(); };
+    await layout(); mkio();
+    vc.querySelectorAll('[data-z]').forEach(bt=>bt.onclick=()=>{ const k=bt.dataset.z; const r=wrap.getBoundingClientRect(); const a={cx:wrap.scrollLeft+wrap.clientWidth/2,cy:Math.max(0,-pw.getBoundingClientRect().top)+Math.min(innerHeight,wrap.clientHeight)/2,sx:r.left+wrap.clientWidth/2,sy:innerHeight/2};
+      if(k==='fit') setZoom(1,null); else setZoom(k==='+'?zoom*1.4:zoom/1.4,Object.assign(a,{cy:(innerHeight/2)-pw.getBoundingClientRect().top})); });
+    attachPinch(wrap,pw,{get:()=>zoom,min:ZMIN,max:ZMAX,commit:(nz,a)=>setZoom(nz,a)});
+    const upd=()=>{ const top=innerHeight*0.3; let cur=1; for(const d of slots){ if(d.getBoundingClientRect().bottom>top){ cur=+d.dataset.p; break; } } const e=vc.querySelector('#pgn'); if(e) e.textContent=cur+' / '+doc.numPages+' ページ'; };
+    let tick=false; const onsc=()=>{ if(!tick){ tick=true; requestAnimationFrame(()=>{ tick=false; upd(); }); } }; vs.addEventListener('scroll',onsc,{passive:true});
+    const onrs=()=>{ clearTimeout(onrs.t); onrs.t=setTimeout(async()=>{ if(!wrap.isConnected) return; const w=wrap.clientWidth; if(Math.abs(w-W0)>2){ await layout(); mkio(); } },250); }; window.addEventListener('resize',onrs);
+    cleanup=()=>{ vs.removeEventListener('scroll',onsc); window.removeEventListener('resize',onrs); if(io) io.disconnect(); tasks.forEach(t=>{try{t.cancel()}catch(e){}}); try{doc.destroy()}catch(e){} };
+  }
+  /* PDF化前の簡易表示（docx-preview・固定ページ・幅に合わせて縮小、拡大可） */
+  async function showDocxFixed(vc,b){
+    const docx=await LIB.docx(); vc.innerHTML=zbar('')+'<div class="fxhost" id="fxh"><div class="fxinner" id="fxi"></div></div>';
+    const fxh=vc.querySelector('#fxh'), fxi=vc.querySelector('#fxi'), vs=scroller(vc); const host=document.createElement('div'); fxi.appendChild(host);
+    await docx.renderAsync(new Blob([b]),host,null,{className:'docx',inWrapper:true,ignoreWidth:false,ignoreHeight:false,breakPages:true,renderHeaders:true,renderFooters:true,useBase64URL:true,experimental:true});
+    const wr=host.querySelector('.docx-wrapper'); if(wr){ wr.style.padding='0'; wr.style.background='transparent'; }
+    const sec=host.querySelector('section.docx'); const natW=(sec&&sec.offsetWidth)||794; let zoom=1;
+    const apply=()=>{ const fit=Math.max(100,fxh.clientWidth)/natW; const sc=fit*zoom; host.style.transformOrigin='0 0'; host.style.transform='scale('+sc+')'; host.style.width=natW+'px'; fxi.style.width=natW*sc+'px'; fxi.style.height=host.scrollHeight*sc+'px'; vc.querySelector('#pzv').textContent=Math.round(zoom*100)+'%'; };
+    apply();
+    const setZoom=(nz,a)=>{ nz=Math.min(ZMAX,Math.max(ZMIN,nz)); if(Math.abs(nz-zoom)<0.005) return; const r=nz/zoom; zoom=nz; apply(); if(a) keepAnchor(a,r,fxh,vs); else if(zoom===1) fxh.scrollLeft=0; };
+    vc.querySelectorAll('[data-z]').forEach(bt=>bt.onclick=()=>{ const k=bt.dataset.z; const r=fxh.getBoundingClientRect(); const a={cx:fxh.scrollLeft+fxh.clientWidth/2,cy:innerHeight/2-fxi.getBoundingClientRect().top,sx:r.left+fxh.clientWidth/2,sy:innerHeight/2}; if(k==='fit') setZoom(1,null); else setZoom(k==='+'?zoom*1.4:zoom/1.4,a); });
+    attachPinch(fxh,fxi,{get:()=>zoom,min:ZMIN,max:ZMAX,commit:(nz,a)=>setZoom(nz,a)});
+    const onrs=()=>{ clearTimeout(onrs.t); onrs.t=setTimeout(()=>{ if(fxh.isConnected) apply(); },250); }; window.addEventListener('resize',onrs); cleanup=()=>window.removeEventListener('resize',onrs);
   }
   async function showPptx(vc,b){
     vc.innerHTML='<div class="vload">スライドを読み込んでいます…</div>';
@@ -270,10 +331,59 @@ function create(ctx){
     box.querySelector('#vback').onclick=()=>ctx.go(''); box.querySelector('#vinfo').onclick=()=>ctx.go('d/'+it.id);
     cleanup=()=>{ ctx.reloadIndex&&ctx.reloadIndex(); };
   }
+  /* ---- Word(.docx) の編集：元のXMLに文字だけ書き戻す（書式は元のまま） ---- */
+  const gzB64=async str=>{ try{ if(typeof CompressionStream==='undefined') return {z:0,d:str}; const r=new Response(new Blob([new TextEncoder().encode(str)]).stream().pipeThrough(new CompressionStream('gzip'))); return {z:1,d:ctx.SC.b64(new Uint8Array(await r.arrayBuffer()))}; }catch(e){ return {z:0,d:str}; } };
+  const ungzB64=async o=>{ if(!o.z) return o.d; const r=new Response(new Blob([ctx.SC.ub64(o.d)]).stream().pipeThrough(new DecompressionStream('gzip'))); return new TextDecoder().decode(await r.arrayBuffer()); };
+  async function editDocx(box,it){
+    box.innerHTML=topbar(it,'edit')+`<div class="vbody ed">${draftBanner(it)}
+      <div class="est" id="est">読み込み中…</div>
+      <div class="vban warn">氏名など個人が特定できる情報は書かないでください（イニシャル・記号で）。</div>
+      <div class="vban">元のWordの書式（書体・大きさ・色・罫線・表の幅・ヘッダー/フッター）はそのまま残り、<b>文字だけ</b>が差し替わります。ここでの欄の大きさ・色は目安です（仕上がりは保存後の表示で確認できます）。表の左端の「＋」はその行と同じ書式の行を下に足し、「−」は行を消します。欄を選ぶと「＋段落」「×」が出ます。ヘッダー・フッター・図は編集できません。</div>
+      <div class="dxhost" id="dxhost"><div class="vload">編集欄を作っています…</div></div>
+      <div class="ebar"><button type="button" id="esave">保存（暗号化してGitHubへ）</button><button type="button" class="sub" id="eword">Wordで書き出し</button><button type="button" class="sub" id="ereset">変更を破棄</button></div>
+      <div id="ebox"></div>
+      <p class="hint">元のファイルはそのまま残ります。保存すると、文字を差し替えた Word（.docx）が「編集版」として別に暗号化保存され、表示は編集版になります（ⓘ → 元のファイルを表示 で切り替え）。</p></div>`;
+    box.querySelector('#vback').onclick=()=>ctx.go('v/'+it.id); box.querySelector('#vinfo').onclick=()=>ctx.go('d/'+it.id);
+    const est=box.querySelector('#est'), host=box.querySelector('#dxhost'); const st=t=>{ est.textContent=t; };
+    let DX, zip, dom, model, baseAt=(it.edited&&it.edited.at)||'', restored=false;
+    try{
+      DX=await LIB.dx(); const JSZip=root.JSZip;
+      const bytes=editedDocx(it)?await encBytes('data/docs/e/'+it.id+'.docx.bin'):await bytesOf(it);
+      const L=await DX.load(bytes,JSZip); zip=L.zip; dom=L.dom;
+      try{ const o=JSON.parse(localStorage.getItem(lsKey(it.id))||'null'); if(o&&o.xml&&o.base===baseAt){ dom=DX.parseXml(await ungzB64(o.xml)); restored=true; } }catch(e){ console.warn('autosave restore failed',e); }
+      host.innerHTML=''; let tm=null;
+      const autosave=()=>{ clearTimeout(tm); tm=setTimeout(async()=>{ try{ model.apply(); const xml=await gzB64(DX.serialize(dom)); localStorage.setItem(lsKey(it.id),JSON.stringify({t:Date.now(),base:baseAt,xml})); st('この端末に自動保存しました（'+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})+'）。GitHubへはまだ保存していません'); }catch(e){ st('この端末に自動保存できませんでした（容量超過の可能性）。早めに保存してください'); } },600); };
+      model=DX.build(host,dom,{changed:autosave,toast});
+      DX.autosize(host);
+      st(restored?'この端末に自動保存されていた編集中の内容を表示しています（まだGitHubには保存していません）':(editedDocx(it)?'編集版を開きました':'元のファイルを開きました')); if(restored) toast('自動保存されていた内容を表示しています');
+    }catch(e){ console.error(e); host.innerHTML=`<div class="vban err">開けませんでした: ${esc(e.message)}</div>`; st(''); return; }
+    const toBlob=async()=>{ model.apply(); return new Blob([await DX.toBlob(zip,dom)],{type:MIME_DOCX}); };
+    box.querySelector('#eword').onclick=async()=>{ try{ download(await toBlob(),(it.title||'資料').replace(/[\\/:*?"<>|]/g,'_')+'（編集版）.docx'); }catch(e){ toast('Wordを作れませんでした: '+e.message); } };
+    box.querySelector('#ereset').onclick=()=>{ if(!confirm('この端末の未保存の変更を破棄して、保存済みの内容に戻しますか？')) return; localStorage.removeItem(lsKey(it.id)); edit(box,it); };
+    box.querySelector('#esave').onclick=()=>save();
+    async function save(){
+      const eb=box.querySelector('#ebox');
+      if(!localStorage.getItem('gh_pat')) return ctx.patBox(eb,save);
+      const b=box.querySelector('#esave'); b.disabled=true; eb.innerHTML='<div class="muted">暗号化してコミットしています…</div>';
+      try{ const blob=await toBlob(); const enc=await ctx.SC.encryptBytes(ctx.sess().key,new Uint8Array(await blob.arrayBuffer()));
+        const ref=await ctx.gh('/git/ref/heads/'+ctx.cfg.branch); const head=ref.object.sha; const cur=await ctx.freshIndex(head);
+        const ci=cur.items.find(x=>x.id===it.id); if(!ci) throw new Error('一覧にこの資料が見つかりません（削除された可能性）');
+        if((ci.edited&&ci.edited.at||'')!==(baseAt||'')&&!confirm('ほかの端末で、この資料が先に保存されています。上書きしますか？')){ b.disabled=false; eb.innerHTML=''; return; }
+        const now=new Date().toISOString(); const rev=((ci.edited&&ci.edited.rev)||0)+1;
+        ci.edited={at:now,size:enc.length,rev,fmt:'docx'}; cur.updated=now; cur.v=1;
+        const files={['data/docs/e/'+it.id+'.docx.bin']:{b64:ctx.SC.b64(enc)},'data/docs/index.enc.json':{text:JSON.stringify(await ctx.SC.encryptJSON(ctx.sess().key,cur))}};
+        const sha=await ctx.commitFiles(head,files,'docs: edit '+it.id);
+        ctx.setIndex(cur); Object.assign(it,ci); baseAt=now; localStorage.removeItem(lsKey(it.id));
+        eb.innerHTML=`<p class="ok">✓ 暗号化して保存しました（${sha.slice(0,7)}）。公開への反映まで1〜2分かかることがあります。元のファイルはそのまま残っています。</p>`; st('保存済み'); toast('保存しました');
+      }catch(e){ console.error(e); eb.innerHTML=`<p class="err">保存に失敗しました: ${esc(e.message)}${e.status===422||e.status===409?'（同時更新の可能性。もう一度お試しください）':''}<br>変更はこの端末に自動保存されています。</p>`; }
+      finally{ b.disabled=false; }
+    }
+  }
   /* ---- 編集（docx・md・txt） ---- */
   async function edit(box,it){ dispose();
     if(!canEdit(it)) return view(box,it);
     if(structured(it)) return frame(box,it,'edit');
+    if(fmtOf(it)==='docx') return editDocx(box,it);
     box.innerHTML=topbar(it,'edit')+`<div class="vbody ed">${draftBanner(it)}
       <div class="etool" id="etool">
         <button type="button" data-c="bold" title="太字"><b>B</b></button>

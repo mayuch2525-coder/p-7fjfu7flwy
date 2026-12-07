@@ -151,6 +151,31 @@ button.lnk{background:none;border:0;color:var(--accent);text-decoration:underlin
 .vframe{flex:1;display:flex;flex-direction:column;min-height:0;width:100%}
 .vframe .vban{margin:8px 10px 0}
 .vframe iframe{flex:1;width:100%;border:0;min-height:calc(100vh - 60px);background:var(--bg)}
+/* ---- PDF表示（幅に合わせる・ピンチ拡大） ---- */
+.pzbar .fit{width:auto;padding:0 10px;font-size:12px}
+.pdfwrap,.fxhost{overflow-x:auto;overflow-y:hidden;min-width:0;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+.pdfinner{will-change:transform}
+.fxhost{background:#efe9df;border:1px solid var(--line);border-radius:8px}
+.fxinner{position:relative;overflow:hidden}
+.fxinner .docx-wrapper>section.docx{box-shadow:0 1px 3px rgba(0,0,0,.2)!important;margin-bottom:10px!important}
+/* ---- Word編集（元のXMLに文字だけ書き戻す） ---- */
+.dxhost{min-width:0}
+.dxp{position:relative;margin:4px 0;padding-right:0}
+.dxp textarea{width:100%;min-height:36px;margin:0;padding:6px 8px;border-radius:8px;line-height:1.55;resize:none;overflow:hidden;font-family:inherit;border:1px solid #e0d6c6;background:#fff}
+.dxp textarea.empty{border-style:dashed;background:#fcfaf6;min-height:34px!important}
+.dxp textarea:focus{border-color:#b08950;outline:none;box-shadow:0 0 0 2px #e8c98a66}
+.dxtag{display:inline-block;font-size:11px;color:var(--muted);margin:2px 0 0 4px}
+.dxa,.dxx{min-height:30px;padding:2px 8px;font-size:12px;border-radius:7px;background:#fff;color:var(--ink);border:1px solid #cdbfa8;font-weight:700;margin:2px 4px 0 0}
+.dxx{color:#b4233d;border-color:#e3b9c0}
+.dxp>.dxa,.dxp>.dxx{display:none}
+.dxp:focus-within>.dxa,.dxp:focus-within>.dxx{display:inline-flex}
+.dxtw{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px 0;border:1px solid var(--line);border-radius:8px;background:#fff;max-width:100%}
+table.dxt{border-collapse:collapse;table-layout:fixed;width:100%}
+table.dxt td{border:1px solid #cfc4b4;padding:3px;vertical-align:top}
+table.dxt td .dxp{margin:2px 0}
+table.dxt td.dxrc{width:40px;border:0;border-right:1px solid #d9cdb9;background:#faf7f2;text-align:center;vertical-align:middle;padding:2px;position:sticky;left:0;z-index:1}
+table.dxt td.dxrc button{display:block;width:32px;min-height:32px;padding:0;margin:3px auto;font-size:16px}
+
 #toast{position:fixed;left:0;right:0;bottom:14px;text-align:center;pointer-events:none;z-index:50}
 #toast span{background:#2b241c;border:0;color:#f4eee4;padding:10px 16px;border-radius:10px;font-size:14px}
 @media(min-width:800px){
